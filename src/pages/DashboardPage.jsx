@@ -8,6 +8,7 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
     // Form states
     const [adminId, setAdminId] = useState('');
     const [companyName, setCompanyName] = useState('');
+    const [editingAdminAddress, setEditingAdminAddress] = useState(null);
     const [empName, setEmpName] = useState('');
     const [empRole, setEmpRole] = useState('');
     const [empExp, setEmpExp] = useState('');
@@ -22,22 +23,52 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
         e.preventDefault();
         setError(''); setSuccess(''); setIsMining(true);
         try {
-            // Import Wallet module dynamically or assume it's available? We need to import Wallet here
-            // Oh wait, DashboardPage doesn't import Wallet currently. I should check imports. I'll pass that in the next step if missing.
+            if (editingAdminAddress) {
+                // UPDATE
+                await blockchain.updateAdmin(editingAdminAddress, companyName, adminId, wallet);
+                setSuccess(`Successfully updated Admin for ${companyName}`);
+            } else {
+                // CREATE
+                const { Wallet } = await import('../crypto/Wallet');
+                const newAdminWallet = new Wallet();
+                await newAdminWallet.generate();
 
-            // Actually, I can just use the exact sequence:
-            const { Wallet } = await import('../crypto/Wallet');
-            const newAdminWallet = new Wallet();
-            await newAdminWallet.generate();
+                // Save it so the Admin can log in with this ID later
+                localStorage.setItem('admin_wallet_' + adminId, newAdminWallet.exportWallet());
 
-            // Save it so the Admin can log in with this ID later
-            localStorage.setItem('admin_wallet_' + adminId, newAdminWallet.exportWallet());
+                // Register their DID on the blockchain mapping to the company
+                await blockchain.registerAdmin(newAdminWallet.did, companyName, adminId, wallet);
 
-            // Register their DID on the blockchain mapping to the company
-            await blockchain.registerAdmin(newAdminWallet.did, companyName, wallet);
+                setSuccess(`Successfully registered ${companyName} Admin. Their Login ID is: ${adminId}`);
+            }
 
-            setSuccess(`Successfully registered ${companyName} Admin. Their Login ID is: ${adminId}`);
-            setAdminId(''); setCompanyName('');
+            setAdminId(''); setCompanyName(''); setEditingAdminAddress(null);
+            onChainUpdate();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setIsMining(false);
+        }
+    };
+
+    const handleEditClick = (admin) => {
+        setAdminId(admin.adminId || '');
+        setCompanyName(admin.companyName);
+        setEditingAdminAddress(admin.adminAddress);
+    };
+
+    const handleCancelEdit = () => {
+        setAdminId('');
+        setCompanyName('');
+        setEditingAdminAddress(null);
+    };
+
+    const handleRevokeAdmin = async (adminAddress) => {
+        if (!window.confirm('Are you sure you want to revoke this Admin? They will permanently lose access.')) return;
+        setError(''); setSuccess(''); setIsMining(true);
+        try {
+            await blockchain.revokeAdmin(adminAddress, wallet);
+            setSuccess('Successfully revoked Admin access.');
             onChainUpdate();
         } catch (err) {
             setError(err.message);
@@ -101,7 +132,7 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
             {role === 'SuperAdmin' && (
                 <div className="dashboard-grid">
                     <div className="dashboard-card">
-                        <h3>Register Company Admin</h3>
+                        <h3>{editingAdminAddress ? 'Update Company Admin' : 'Register Company Admin'}</h3>
                         <form onSubmit={handleRegisterAdmin}>
                             <div className="form-group">
                                 <label>Company Name</label>
@@ -109,11 +140,18 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
                             </div>
                             <div className="form-group">
                                 <label>Admin ID (used for login)</label>
-                                <input value={adminId} onChange={e => setAdminId(e.target.value)} required placeholder="e.g. admin_john" />
+                                <input value={adminId} onChange={e => setAdminId(e.target.value)} required placeholder="e.g. admin_john" disabled={!!editingAdminAddress} title={editingAdminAddress ? "Admin ID cannot be changed" : ""} />
                             </div>
-                            <button type="submit" disabled={isMining} className="btn-primary">
-                                {isMining ? 'Mining Block...' : 'Register Admin & Map to Company'}
-                            </button>
+                            <div style={{ display: 'flex', gap: '12px' }}>
+                                <button type="submit" disabled={isMining} className="btn-primary">
+                                    {isMining ? 'Mining Block...' : (editingAdminAddress ? 'Update Admin' : 'Register Admin & Map to Company')}
+                                </button>
+                                {editingAdminAddress && (
+                                    <button type="button" onClick={handleCancelEdit} disabled={isMining} className="btn-secondary" style={{ padding: '12px 24px' }}>
+                                        Cancel Edit
+                                    </button>
+                                )}
+                            </div>
                         </form>
                     </div>
 
@@ -122,21 +160,28 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
                         <table className="data-table">
                             <thead>
                                 <tr>
+                                    <th>Admin ID</th>
                                     <th>Company</th>
-                                    <th>Admin Wallet / DID</th>
+                                    <th>Wallet / DID</th>
                                     <th>Registration Time</th>
+                                    <th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {blockchain.getAllAdmins().map((admin, idx) => (
                                     <tr key={idx}>
+                                        <td style={{ fontWeight: 'bold', color: '#fde047' }}>{admin.adminId || 'N/A'}</td>
                                         <td style={{ fontWeight: 'bold' }}>{admin.companyName}</td>
                                         <td style={{ fontFamily: 'monospace', fontSize: '0.85em', color: '#94a3b8' }}>{admin.adminAddress}</td>
                                         <td>{new Date(admin.timestamp).toLocaleString()}</td>
+                                        <td>
+                                            <button onClick={() => handleEditClick(admin)} className="btn-secondary" style={{ padding: '4px 8px', fontSize: '0.8em', marginRight: '8px' }}>Edit</button>
+                                            <button onClick={() => handleRevokeAdmin(admin.adminAddress)} className="btn-secondary" style={{ padding: '4px 8px', fontSize: '0.8em', backgroundColor: 'rgba(239, 68, 68, 0.2)', color: '#fca5a5', borderColor: 'rgba(239, 68, 68, 0.4)' }}>Revoke</button>
+                                        </td>
                                     </tr>
                                 ))}
                                 {blockchain.getAllAdmins().length === 0 && (
-                                    <tr><td colSpan="3" className="empty-state">No companies registered yet.</td></tr>
+                                    <tr><td colSpan="5" className="empty-state">No companies registered yet.</td></tr>
                                 )}
                             </tbody>
                         </table>

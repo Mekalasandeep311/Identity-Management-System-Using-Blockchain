@@ -176,7 +176,7 @@ export class Blockchain {
     }
 
     // 2. Register new Admin (Only Super Admin can do this)
-    async registerAdmin(adminWalletAddress, companyName, superAdminWallet) {
+    async registerAdmin(adminWalletAddress, companyName, adminId, superAdminWallet) {
         if (this.getRole(superAdminWallet.did) !== 'SuperAdmin') {
             throw new Error("Unauthorized: Only Super Admin can register Admins");
         }
@@ -185,7 +185,44 @@ export class Blockchain {
             type: 'admin_registration',
             adminAddress: adminWalletAddress,
             companyName: companyName,
+            adminId: adminId,
             registeredBy: superAdminWallet.did,
+            timestamp: new Date().toISOString()
+        };
+
+        const newBlock = new Block(Date.now(), blockData);
+        return await this.addBlockAsync(newBlock, superAdminWallet);
+    }
+
+    // Update Company Admin details
+    async updateAdmin(adminWalletAddress, newCompanyName, newAdminId, superAdminWallet) {
+        if (this.getRole(superAdminWallet.did) !== 'SuperAdmin') {
+            throw new Error("Unauthorized: Only Super Admin can update Admins");
+        }
+
+        const blockData = {
+            type: 'admin_update',
+            adminAddress: adminWalletAddress,
+            companyName: newCompanyName,
+            adminId: newAdminId,
+            updatedBy: superAdminWallet.did,
+            timestamp: new Date().toISOString()
+        };
+
+        const newBlock = new Block(Date.now(), blockData);
+        return await this.addBlockAsync(newBlock, superAdminWallet);
+    }
+
+    // Revoke Company Admin
+    async revokeAdmin(adminWalletAddress, superAdminWallet) {
+        if (this.getRole(superAdminWallet.did) !== 'SuperAdmin') {
+            throw new Error("Unauthorized: Only Super Admin can revoke Admins");
+        }
+
+        const blockData = {
+            type: 'admin_revocation',
+            adminAddress: adminWalletAddress,
+            revokedBy: superAdminWallet.did,
             timestamp: new Date().toISOString()
         };
 
@@ -208,9 +245,16 @@ export class Blockchain {
                 return 'SuperAdmin';
             }
 
-            if (block.data.type === 'admin_registration' && block.data.adminAddress === walletDid) {
-                role = 'Admin';
-                company = block.data.companyName;
+            if (block.data.type === 'admin_registration' || block.data.type === 'admin_update') {
+                if (block.data.adminAddress === walletDid) {
+                    role = 'Admin';
+                    company = block.data.companyName;
+                }
+            } else if (block.data.type === 'admin_revocation') {
+                if (block.data.adminAddress === walletDid) {
+                    role = 'Viewer';
+                    company = null;
+                }
             }
         }
 
@@ -219,13 +263,24 @@ export class Blockchain {
 
     // Get all registered Admins/Companies
     getAllAdmins() {
-        const admins = [];
+        // Map to keep track of the *latest* update for each admin
+        const latestAdmins = new Map();
+
         for (const block of this.chain) {
-            if (block.data && block.data.type === 'admin_registration') {
-                admins.push(block.data);
+            if (!block.data) continue;
+
+            if (block.data.type === 'admin_registration' || block.data.type === 'admin_update') {
+                latestAdmins.set(block.data.adminAddress, {
+                    ...block.data,
+                    // If this was an update, track the last updated timestamp
+                    lastUpdated: block.data.timestamp
+                });
+            } else if (block.data.type === 'admin_revocation') {
+                latestAdmins.delete(block.data.adminAddress);
             }
         }
-        return admins;
+
+        return Array.from(latestAdmins.values());
     }
 
     // --- IMMUTABLE EMPLOYEE HISTORY TRACKING ---
