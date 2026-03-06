@@ -47,7 +47,7 @@ export function BlockchainViewer({ chain, onTamper, isChainValid }) {
                         isLinkInvalid = block.previousHash !== chain[index - 1].hash;
                     }
 
-                    const isInvalid = isBlockHashInvalid || isLinkInvalid;
+                    const isInvalid = index === 0 ? false : (isBlockHashInvalid || isLinkInvalid);
 
                     return (
                         <React.Fragment key={block.hash + index}>

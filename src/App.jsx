@@ -1,135 +1,131 @@
 import React, { useState, useEffect } from 'react';
+import { Routes, Route, Link, useNavigate, useLocation } from 'react-router-dom';
 import { Blockchain } from './blockchain/Blockchain';
-import { Block } from './blockchain/Block';
-import { AddEmployeeForm } from './components/AddEmployeeForm';
-import { BlockchainViewer } from './components/BlockchainViewer';
-import { EmployeeList } from './components/EmployeeList';
-import { EmployeeVerifier } from './components/EmployeeVerifier';
+import { Wallet } from './crypto/Wallet';
+import { WalletLoginPage } from './pages/WalletLoginPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { VerifyEmployeePage } from './pages/VerifyEmployeePage';
 import './App.css';
 
 function App() {
-  const [employeeChain, setEmployeeChain] = useState(new Blockchain());
+  // New State for Wallet
+  const [wallet, setWallet] = useState(null);
+  const [isInitializing, setIsInitializing] = useState(true);
+
+  // Blockchain state
+  const [blockchain, setBlockchain] = useState(new Blockchain());
   const [chainValid, setChainValid] = useState(true);
-  const [isMining, setIsMining] = useState(false);
   const [triggerRender, setTriggerRender] = useState(0);
-  const [showList, setShowList] = useState(false);
-  const [showVerifier, setShowVerifier] = useState(false);
 
-  // Initial render validation check
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const handleChainUpdate = () => {
+    // Force a re-render by cloning the chain class
+    const newChain = new Blockchain();
+    newChain.chain = [...blockchain.chain];
+    newChain.difficulty = blockchain.difficulty;
+    setBlockchain(newChain);
+    setChainValid(newChain.isChainValid());
+    setTriggerRender(prev => prev + 1);
+  };
+
+  // Load wallet and blockchain on mount
   useEffect(() => {
-    setChainValid(employeeChain.isChainValid());
-  }, [triggerRender, employeeChain]);
-
-  const handleAddEmployee = (employeeData) => {
-    setIsMining(true);
-
-    // Simulate mining delay so user can see it processing
-    setTimeout(() => {
-      try {
-        const newBlock = new Block(Date.now(), employeeData);
-        employeeChain.addBlock(newBlock);
-
-        // Update state to trigger re-render properly by creating a cloned instance
-        const newChain = new Blockchain();
-        newChain.chain = [...employeeChain.chain];
-        newChain.difficulty = employeeChain.difficulty;
-
-        setEmployeeChain(newChain);
-        setChainValid(newChain.isChainValid());
-      } catch (err) {
-        console.error("Mining error:", err);
-      } finally {
-        setIsMining(false);
-        setTriggerRender(prev => prev + 1);
+    const initialize = async () => {
+      // 1. Load blockchain FIRST so we can check genesis claims
+      let currentChain = Blockchain.load();
+      if (!currentChain) {
+        currentChain = new Blockchain();
+        currentChain.save();
       }
-    }, 1000); // 1 second artificial delay
-  };
+      setBlockchain(currentChain);
+      setChainValid(currentChain.isChainValid());
 
-  const handleTamper = (hashToTamper, newData) => {
-    // Find block by hash
-    const blockIndex = employeeChain.chain.findIndex(b => b.hash === hashToTamper);
+      // 2. Load wallet if exists
+      const loadedWallet = await Wallet.load();
 
-    if (blockIndex !== -1) {
-      // Modify the block data, which simulates tampering.
-      // We intentionally DO NOT update the hash. By altering the data but keeping 
-      // the original hash, this specific block's hash check will immediately fail, 
-      // displaying clearly that THIS block is invalid.
-      employeeChain.chain[blockIndex].data = newData;
+      // Allow /verify even without a wallet
+      if (loadedWallet) {
+        setWallet(loadedWallet);
+        if (location.pathname === '/') {
+          navigate('/dashboard');
+        }
+      } else if (location.pathname !== '/' && location.pathname !== '/verify') {
+        // Redirect to login if no wallet and trying to access a protected route
+        navigate('/');
+      }
 
-      // Trigger re-render to show invalidation
-      setChainValid(employeeChain.isChainValid());
-      setTriggerRender(prev => prev + 1);
+      setIsInitializing(false);
+    };
+
+    initialize();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigate]);
+
+  // Handle blockchain validity checks
+  useEffect(() => {
+    if (!isInitializing) {
+      setChainValid(blockchain.isChainValid());
     }
+  }, [triggerRender, blockchain, isInitializing]);
+
+  const handleLogin = (newWallet) => {
+    setWallet(newWallet);
+    handleChainUpdate(); // In case genesis block was claimed during login
+    navigate('/dashboard');
   };
+
+  const handleLogout = () => {
+    localStorage.removeItem('neo_wallet');
+    setWallet(null);
+    navigate('/');
+  }
+
+  if (isInitializing) {
+    return <div style={{ color: 'white', padding: '50px', textAlign: 'center' }}>Loading Web3 Identity securely...</div>;
+  }
 
   return (
-    <div className="app-container">
-      {/* Dynamic Background Elements */}
-      <div className="bg-shape shape-1"></div>
-      <div className="bg-shape shape-2"></div>
-      <div className="bg-shape shape-3"></div>
-
-      <header className="app-header">
-        <h1>
-          <span className="gradient-text">Neo</span>Ledger
-        </h1>
-        <p className="subtitle">Immutable Employee Records via Blockchain</p>
-      </header>
-
-      <main className="app-main">
-        <section className="input-section">
-          <div className="input-container">
-            <AddEmployeeForm onAdd={handleAddEmployee} isMining={isMining} />
-            <div className="actions-row">
-              <button
-                className="btn-secondary view-list-btn"
-                onClick={() => setShowList(true)}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
-                View Employee Directory ({employeeChain.chain.length - 1})
-              </button>
-              <button
-                className="btn-secondary view-list-btn"
-                onClick={() => setShowVerifier(true)}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                Verify Employee
-              </button>
-            </div>
-          </div>
-
-          <div className="instructions-card">
-            <h3>How it works</h3>
-            <ol>
-              <li><strong>Add Data:</strong> Enter employee details to mine a new block.</li>
-              <li><strong>Hash Linking:</strong> Each new block securely links to the previous block's hash.</li>
-              <li><strong>Tamper Testing:</strong> Try modifying the data inside an existing block. Watch how it immediately invalidates the entire chain!</li>
-            </ol>
-          </div>
-        </section>
-
-        <section className="viewer-section">
-          <BlockchainViewer
-            chain={employeeChain.chain}
-            onTamper={handleTamper}
-            isChainValid={chainValid}
-          />
-        </section>
-      </main>
-
-      {showList && (
-        <EmployeeList
-          chain={employeeChain.chain}
-          onClose={() => setShowList(false)}
-        />
+    <>
+      {/* Global validity warning */}
+      {!chainValid && (
+        <div style={{ background: '#ef4444', color: 'white', textAlign: 'center', padding: '10px', fontWeight: 'bold', zIndex: 9999, position: 'relative' }}>
+          WARNING: Tampering Detected! The blockchain integrity has been compromised.
+        </div>
       )}
-      {showVerifier && (
-        <EmployeeVerifier
-          chain={employeeChain.chain}
-          onClose={() => setShowVerifier(false)}
+
+      <Routes>
+        {/* Auth Route */}
+        <Route
+          path="/"
+          element={<WalletLoginPage onLogin={handleLogin} blockchain={blockchain} />}
         />
-      )}
-    </div>
+
+        {/* Role-Based Dashboard */}
+        <Route
+          path="/dashboard"
+          element={
+            <DashboardPage
+              wallet={wallet}
+              blockchain={blockchain}
+              roleData={wallet ? blockchain.getRole(wallet.did) : 'Viewer'}
+              onLogOut={handleLogout}
+              onChainUpdate={handleChainUpdate}
+            />
+          }
+        />
+
+        {/* Public Verifier Route */}
+        <Route
+          path="/verify"
+          element={<VerifyEmployeePage chain={blockchain.chain} />}
+        />
+
+        {/* Redirect old directory route to dashboard or login */}
+        <Route path="/directory" element={<WalletLoginPage onLogin={handleLogin} blockchain={blockchain} />} />
+      </Routes>
+    </>
   );
 }
 
