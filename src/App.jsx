@@ -88,13 +88,6 @@ function App() {
 
   return (
     <>
-      {/* Global validity warning */}
-      {!chainValid && (
-        <div style={{ background: '#ef4444', color: 'white', textAlign: 'center', padding: '10px', fontWeight: 'bold', zIndex: 9999, position: 'relative' }}>
-          WARNING: Tampering Detected! The blockchain integrity has been compromised.
-        </div>
-      )}
-
       <Routes>
         {/* Auth Route */}
         <Route
