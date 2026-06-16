@@ -93,6 +93,16 @@
     box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
 }
 
+.form-hint {
+    margin-bottom: 16px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(59, 130, 246, 0.24);
+    color: #bfdbfe;
+    font-size: 0.9rem;
+}
+
 .btn-primary {
     width: 100%;
     padding: 12px;
@@ -112,6 +122,19 @@
 .btn-primary:disabled {
     opacity: 0.7;
     cursor: not-allowed;
+}
+
+.employee-form-actions {
+    display: flex;
+    gap: 12px;
+}
+
+.employee-form-actions .btn-primary {
+    width: 100%;
+}
+
+.employee-form-actions .btn-secondary {
+    min-width: 140px;
 }
 
 .data-table {
@@ -135,6 +158,14 @@
 .data-table td {
     color: #e2e8f0;
     font-size: 0.95rem;
+}
+
+.clickable-row {
+    cursor: pointer;
+}
+
+.clickable-row:hover td {
+    background: rgba(59, 130, 246, 0.08);
 }
 
 .empty-state {

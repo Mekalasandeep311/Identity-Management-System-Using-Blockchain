@@ -2,6 +2,7 @@
 // Covers: Obj 5 (issue/revoke), Obj 7 (persistence/decentralized trust)
 
 import { Block } from './Block.js';
+import { apiClient } from '../api/client.js';
 
 export class Blockchain {
     constructor() {
@@ -27,15 +28,15 @@ export class Blockchain {
         newBlock.mineBlock(this.difficulty);
         await newBlock.signBlock(wallet);
         this.chain.push(newBlock);
-        this.save();
+        await this.save();
         return newBlock;
     }
 
-    addBlock(newBlock) {
+    async addBlock(newBlock) {
         newBlock.previousHash = this.getLatestBlock().hash;
         newBlock.mineBlock(this.difficulty);
         this.chain.push(newBlock);
-        this.save();
+        await this.save();
     }
 
     // Issue a credential — wraps VC data into a block
@@ -49,7 +50,7 @@ export class Blockchain {
         newBlock.mineBlock(this.difficulty);
         await newBlock.signBlock(wallet);
         this.chain.push(newBlock);
-        this.save();
+        await this.save();
         return newBlock;
     }
 
@@ -67,7 +68,7 @@ export class Blockchain {
         newBlock.mineBlock(this.difficulty);
         await newBlock.signBlock(wallet);
         this.chain.push(newBlock);
-        this.save();
+        await this.save();
         return newBlock;
     }
 
@@ -156,7 +157,7 @@ export class Blockchain {
         if (claimBlock) {
             // Re-assign the Super Admin role to this authenticated wallet.
             claimBlock.data.superAdminAddress = wallet.did;
-            this.save();
+            await this.save();
             return claimBlock;
         }
 
@@ -360,25 +361,25 @@ export class Blockchain {
         return true;
     }
 
-    // Save chain to localStorage
-    save() {
+    // Save chain to PostgreSQL via API
+    async save() {
         try {
             const data = this.chain.map(block => block.toJSON());
-            localStorage.setItem('neo_blockchain', JSON.stringify(data));
+            await apiClient.saveBlockchain(data);
         } catch (e) {
             console.error('Failed to save blockchain:', e);
+            throw e;
         }
     }
 
-    // Load chain from localStorage
-    static load() {
+    // Load chain from PostgreSQL via API
+    static async load() {
         try {
-            const stored = localStorage.getItem('neo_blockchain');
-            if (!stored) return null;
+            const { chain } = await apiClient.getBlockchain();
+            if (!chain) return null;
 
-            const data = JSON.parse(stored);
             const blockchain = new Blockchain();
-            blockchain.chain = data.map(blockData => Block.fromJSON(blockData));
+            blockchain.chain = chain.map(blockData => Block.fromJSON(blockData));
             return blockchain;
         } catch (e) {
             console.error('Failed to load blockchain:', e);

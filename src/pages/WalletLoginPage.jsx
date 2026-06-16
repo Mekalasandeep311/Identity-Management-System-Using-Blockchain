@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Wallet } from '../crypto/Wallet';
+import { apiClient } from '../api/client.js';
 import './WalletLoginPage.css';
 
 export function WalletLoginPage({ onLogin, blockchain }) {
@@ -30,15 +31,15 @@ export function WalletLoginPage({ onLogin, blockchain }) {
 
         setIsLoading(true);
         try {
-            const storedData = localStorage.getItem('demo_superadmin');
+            const { wallet: storedData } = await apiClient.getSuperAdminWallet();
             let wallet;
 
             if (storedData) {
-                wallet = await Wallet.importFromJWK(storedData);
+                wallet = await Wallet.importFromJWK(JSON.stringify(storedData));
             } else {
                 wallet = new Wallet();
                 await wallet.generate();
-                localStorage.setItem('demo_superadmin', wallet.exportWallet());
+                await apiClient.saveSuperAdminWallet(JSON.parse(wallet.exportWallet()));
             }
 
             wallet.save(); // Set as active wallet
@@ -71,7 +72,7 @@ export function WalletLoginPage({ onLogin, blockchain }) {
 
         setIsLoading(true);
         try {
-            const storedData = localStorage.getItem('admin_wallet_' + adminId);
+            const { wallet: storedData } = await apiClient.getAdminWallet(adminId);
 
             if (!storedData) {
                 setError(`Admin ID '${adminId}' not found. Please contact the Super Admin to generate your credentials.`);
@@ -79,7 +80,7 @@ export function WalletLoginPage({ onLogin, blockchain }) {
                 return;
             }
 
-            const wallet = await Wallet.importFromJWK(storedData);
+            const wallet = await Wallet.importFromJWK(JSON.stringify(storedData));
             wallet.save(); // Set as active wallet
             onLogin(wallet);
         } catch (err) {

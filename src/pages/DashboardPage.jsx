@@ -1,9 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import './DashboardPage.css';
+import { apiClient } from '../api/client.js';
 
 export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainUpdate }) {
     const role = typeof roleData === 'string' ? roleData : roleData.role;
     const company = typeof roleData === 'object' ? roleData.company : null;
+    const companyEmployees = useMemo(
+        () => (company ? blockchain.getEmployeesByCompany(company) : []),
+        [blockchain, company]
+    );
 
     // Form states
     const [adminId, setAdminId] = useState('');
@@ -18,6 +23,30 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
     const [isMining, setIsMining] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+    const [isEditingEmployee, setIsEditingEmployee] = useState(false);
+
+    const findEmployeeByAddress = (address) =>
+        companyEmployees.find((employee) => employee.address === address.trim());
+
+    const loadEmployeeIntoForm = (employee) => {
+        if (!employee) return;
+
+        setEmpAddress(employee.address);
+        setEmpName(employee.name || '');
+        setEmpRole(employee.role || '');
+        setEmpExp(employee.experience || '');
+        setEmpJoining(employee.joiningDate || '');
+        setIsEditingEmployee(true);
+    };
+
+    const resetEmployeeForm = () => {
+        setEmpName('');
+        setEmpRole('');
+        setEmpExp('');
+        setEmpJoining('');
+        setEmpAddress('');
+        setIsEditingEmployee(false);
+    };
 
     const handleRegisterAdmin = async (e) => {
         e.preventDefault();
@@ -34,7 +63,7 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
                 await newAdminWallet.generate();
 
                 // Save it so the Admin can log in with this ID later
-                localStorage.setItem('admin_wallet_' + adminId, newAdminWallet.exportWallet());
+                await apiClient.saveAdminWallet(adminId, JSON.parse(newAdminWallet.exportWallet()));
 
                 // Register their DID on the blockchain mapping to the company
                 await blockchain.registerAdmin(newAdminWallet.did, companyName, adminId, wallet);
@@ -83,19 +112,19 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
         try {
             // Generate a random DID representing the employee address if not provided
             const addressToUse = empAddress || `did:emp:${Math.random().toString(36).substring(2, 10)}`;
+            const existingEmployee = findEmployeeByAddress(addressToUse);
 
             const employeeData = {
-                name: empName,
-                role: empRole,
-                experience: empExp,
-                joiningDate: empJoining
+                name: empName || existingEmployee?.name || '',
+                role: empRole || existingEmployee?.role || '',
+                experience: empExp || existingEmployee?.experience || '',
+                joiningDate: empJoining || existingEmployee?.joiningDate || ''
             };
 
             await blockchain.addEmployeeRecord(addressToUse, employeeData, wallet);
-            setSuccess(`Successfully added/updated record for ${empName} (${addressToUse}).`);
+            setSuccess(`Successfully added/updated record for ${employeeData.name} (${addressToUse}).`);
 
-            // Clear but leave address empty to encourage new addition, or keep to encourage update flow
-            setEmpName(''); setEmpRole(''); setEmpExp(''); setEmpJoining(''); setEmpAddress('');
+            resetEmployeeForm();
             onChainUpdate();
         } catch (err) {
             setError(err.message);
@@ -194,31 +223,60 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
                 <div className="dashboard-grid">
                     <div className="dashboard-card">
                         <h3>Add or Update Employee</h3>
-                        <p style={{ color: '#94a3b8', fontSize: '0.85em', marginBottom: '16px' }}>Provide an existing Employee Address to append a new update block, or leave empty to generate a new employee address.</p>
+                        <p style={{ color: '#94a3b8', fontSize: '0.85em', marginBottom: '16px' }}>
+                            Leave the address blank to create a new employee, or click an employee row to load their current details before updating.
+                        </p>
                         <form onSubmit={handleAddUpdateEmployee}>
                             <div className="form-group">
                                 <label>Employee Blockchain Address (Leave blank for new)</label>
-                                <input value={empAddress} onChange={e => setEmpAddress(e.target.value)} placeholder="did:emp:xxxx (Optional for new)" />
+                                <input
+                                    value={empAddress}
+                                    onChange={e => {
+                                        setEmpAddress(e.target.value);
+                                        if (!e.target.value.trim()) {
+                                            setIsEditingEmployee(false);
+                                        }
+                                    }}
+                                    onBlur={() => {
+                                        const employee = findEmployeeByAddress(empAddress);
+                                        if (employee) {
+                                            loadEmployeeIntoForm(employee);
+                                        }
+                                    }}
+                                    placeholder="did:emp:xxxx (Optional for new)"
+                                />
                             </div>
+                            {isEditingEmployee && (
+                                <div className="form-hint">
+                                    Editing existing employee. Change only what you want and keep the rest as-is.
+                                </div>
+                            )}
                             <div className="form-group">
                                 <label>Employee Name</label>
-                                <input value={empName} onChange={e => setEmpName(e.target.value)} required />
+                                <input value={empName} onChange={e => setEmpName(e.target.value)} required={!isEditingEmployee} />
                             </div>
                             <div className="form-group">
                                 <label>Role / Position</label>
-                                <input value={empRole} onChange={e => setEmpRole(e.target.value)} required />
+                                <input value={empRole} onChange={e => setEmpRole(e.target.value)} required={!isEditingEmployee} />
                             </div>
                             <div className="form-group">
                                 <label>Experience</label>
-                                <input value={empExp} onChange={e => setEmpExp(e.target.value)} required placeholder="e.g. 5 Years" />
+                                <input value={empExp} onChange={e => setEmpExp(e.target.value)} required={!isEditingEmployee} placeholder="e.g. 5 Years" />
                             </div>
                             <div className="form-group">
                                 <label>Joining Date</label>
-                                <input type="date" value={empJoining} onChange={e => setEmpJoining(e.target.value)} required />
+                                <input type="date" value={empJoining} onChange={e => setEmpJoining(e.target.value)} required={!isEditingEmployee} />
                             </div>
-                            <button type="submit" disabled={isMining} className="btn-primary">
-                                {isMining ? 'Mining Block...' : (empAddress ? 'Submit Update to Chain' : 'Add New Employee')}
-                            </button>
+                            <div className="employee-form-actions">
+                                <button type="submit" disabled={isMining} className="btn-primary">
+                                    {isMining ? 'Mining Block...' : (isEditingEmployee ? 'Save Employee Update' : 'Add New Employee')}
+                                </button>
+                                {isEditingEmployee && (
+                                    <button type="button" onClick={resetEmployeeForm} disabled={isMining} className="btn-secondary">
+                                        Cancel Edit
+                                    </button>
+                                )}
+                            </div>
                         </form>
                     </div>
 
@@ -236,8 +294,8 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {blockchain.getEmployeesByCompany(company).map((emp, idx) => (
-                                        <tr key={idx}>
+                                    {companyEmployees.map((emp, idx) => (
+                                        <tr key={idx} className="clickable-row" onClick={() => loadEmployeeIntoForm(emp)}>
                                             <td style={{ fontFamily: 'monospace', fontSize: '0.8em', color: '#3b82f6' }}>{emp.address}</td>
                                             <td>{emp.name}</td>
                                             <td>{emp.role}</td>
@@ -245,7 +303,7 @@ export function DashboardPage({ wallet, blockchain, roleData, onLogOut, onChainU
                                             <td>{new Date(emp.lastUpdated).toLocaleDateString()}</td>
                                         </tr>
                                     ))}
-                                    {blockchain.getEmployeesByCompany(company).length === 0 && (
+                                    {companyEmployees.length === 0 && (
                                         <tr><td colSpan="5" className="empty-state">No employees added yet.</td></tr>
                                     )}
                                 </tbody>

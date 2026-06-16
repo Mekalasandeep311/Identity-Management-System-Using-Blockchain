@@ -13,13 +13,13 @@ export function BlockCard({ block, isGenesis, isInvalid, onTamper }) {
             let dataToSet = tamperData;
             try {
                 dataToSet = JSON.parse(tamperData);
-            } catch (e) {
+            } catch {
                 // If not JSON, leave as string
             }
             onTamper(block.hash, dataToSet);
             setIsEditing(false);
             setShowComparison(true); // show original vs tampered
-        } catch (error) {
+        } catch {
             console.error("Invalid tamper data");
         }
     };

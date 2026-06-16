@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Routes, Route, Link, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { Blockchain } from './blockchain/Blockchain';
 import { Wallet } from './crypto/Wallet';
 import { WalletLoginPage } from './pages/WalletLoginPage';
@@ -14,11 +14,21 @@ function App() {
 
   // Blockchain state
   const [blockchain, setBlockchain] = useState(new Blockchain());
-  const [chainValid, setChainValid] = useState(true);
   const [triggerRender, setTriggerRender] = useState(0);
 
   const navigate = useNavigate();
   const location = useLocation();
+
+  const clearLegacyStorage = () => {
+    localStorage.removeItem('neo_blockchain');
+    localStorage.removeItem('demo_superadmin');
+
+    Object.keys(localStorage).forEach((key) => {
+      if (key.startsWith('admin_wallet_')) {
+        localStorage.removeItem(key);
+      }
+    });
+  };
 
   const handleChainUpdate = () => {
     // Force a re-render by cloning the chain class
@@ -26,21 +36,21 @@ function App() {
     newChain.chain = [...blockchain.chain];
     newChain.difficulty = blockchain.difficulty;
     setBlockchain(newChain);
-    setChainValid(newChain.isChainValid());
     setTriggerRender(prev => prev + 1);
   };
 
   // Load wallet and blockchain on mount
   useEffect(() => {
     const initialize = async () => {
+      clearLegacyStorage();
+
       // 1. Load blockchain FIRST so we can check genesis claims
-      let currentChain = Blockchain.load();
+      let currentChain = await Blockchain.load();
       if (!currentChain) {
         currentChain = new Blockchain();
-        currentChain.save();
+        await currentChain.save();
       }
       setBlockchain(currentChain);
-      setChainValid(currentChain.isChainValid());
 
       // 2. Load wallet if exists
       const loadedWallet = await Wallet.load();
@@ -66,7 +76,7 @@ function App() {
   // Handle blockchain validity checks
   useEffect(() => {
     if (!isInitializing) {
-      setChainValid(blockchain.isChainValid());
+      blockchain.isChainValid();
     }
   }, [triggerRender, blockchain, isInitializing]);
 

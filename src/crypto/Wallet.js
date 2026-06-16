@@ -55,11 +55,22 @@ export class Wallet {
 
     // Generate DID from public key JWK
     static async generateDID(publicKeyJWK) {
-        const keyString = JSON.stringify(publicKeyJWK);
+        const canonicalJwk = Wallet.getCanonicalPublicJWK(publicKeyJWK);
+        const keyString = JSON.stringify(canonicalJwk);
         const encoded = new TextEncoder().encode(keyString);
         const hashBuffer = await crypto.subtle.digest('SHA-256', encoded);
         const hashHex = Wallet.bufferToHex(hashBuffer);
         return `did:neo:${hashHex.substring(0, 32)}`;
+    }
+
+    // Canonicalize the public JWK so DID generation is stable across storage systems.
+    static getCanonicalPublicJWK(publicKeyJWK) {
+        return {
+            kty: publicKeyJWK.kty,
+            crv: publicKeyJWK.crv,
+            x: publicKeyJWK.x,
+            y: publicKeyJWK.y,
+        };
     }
 
     // Save wallet to localStorage
@@ -106,11 +117,12 @@ export class Wallet {
             if (data.privateKeyJWK && data.publicKeyJWK) {
                 wallet.publicKeyJWK = data.publicKeyJWK;
                 wallet.privateKeyJWK = data.privateKeyJWK;
+                wallet.did = data.did || null;
             } else {
                 // Assume it's a single private key JWK
                 wallet.privateKeyJWK = data;
                 // Derive public key JWK from private
-                const { d, ...publicParts } = data;
+                const { d: _privateComponent, ...publicParts } = data;
                 publicParts.key_ops = ['verify'];
                 wallet.publicKeyJWK = publicParts;
             }
@@ -121,7 +133,9 @@ export class Wallet {
             wallet.privateKey = await crypto.subtle.importKey(
                 'jwk', wallet.privateKeyJWK, ALGORITHM, true, ['sign']
             );
-            wallet.did = await Wallet.generateDID(wallet.publicKeyJWK);
+            if (!wallet.did) {
+                wallet.did = await Wallet.generateDID(wallet.publicKeyJWK);
+            }
             return wallet;
         } catch (e) {
             throw new Error('Invalid wallet data: ' + e.message);
